@@ -4,6 +4,10 @@
 
 `candidate-qtl` is a research workflow and CLI that takes a plant QTL interval and a phenotype and produces an experimentally manageable candidate set for Wet validation. It uses literature and homolog knowledge from model and other plants to keep plausible causal genes, while preserving the evidence behind every decision. About 20 genes is a guide: it is not a minimum count, not a truncation cap, and not a completion condition. Mapping remains independent evidence; the tool assists map-based cloning and does not replace it or claim automatic causal-gene identification.
 
+## Reading a candidate before planning an experiment
+
+Trace a candidate back to its phenotype evidence, its projected copy in the interval, and the reason for experimental follow-up. Two paralogs can share a relevant paper while their copy assignments remain ambiguous. T1–T6/U describes phenotype relevance. The workflow does not calibrate these tiers as probabilities of causality or experimental success. [Worked examples and implementation](tests/test_relevance_tiers.py)
+
 ## The flow
 
 ```text
