@@ -1,0 +1,5 @@
+##gff-version 3
+Chr3	Araport11	gene	2854284	2854442	.	+	.	ID=AT3G09285;Name=AT3G09285;full_name=microRNA 2111A;symbol=miR2111A;Dbxref=TAIR:6530298197,locus=6530298197;locus_type=mirna
+Chr3	Araport11	miRNA	2854311	2854331	.	+	.	ID=ath-miR2111a-5p;Name=ath-miR2111a-5p;computational_description=microRNA ath-MIR2111a precursor;curator_summary=The miR2111-TML/HOLT regulon is involved in control of lateral root initiation.;Note=None;Derives_from=AT3G09285.1
+Chr3	Araport11	miRNA	2854394	2854414	.	+	.	ID=ath-miR2111a-3p;Name=ath-miR2111a-3p;computational_description=microRNA ath-MIR2111a precursor;curator_summary=The miR2111-TML/HOLT regulon is involved in control of lateral root initiation.;Note=None;Derives_from=AT3G09285.1
+Chr3	Araport11	miRNA_primary_transcript	2854284	2854442	.	+	.	ID=AT3G09285.1;Name=ath-MIR2111a;Parent=AT3G09285;full_name=microRNA 2111A;computational_description=microRNA ath-MIR2111a precursor;curator_summary=The miR2111-TML/HOLT regulon is involved in control of lateral root initiation.;symbol=miR2111A;Note=None;Dbxref=TAIR:6530296989

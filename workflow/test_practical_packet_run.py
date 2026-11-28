@@ -16,7 +16,8 @@ import pandas as pd
 from Bio import SeqIO
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1]), str(HERE.parents[1] / "src")]
+REPO = HERE.parent
+sys.path[:0] = [str(HERE), str(REPO), str(REPO / "src")]
 import practical_packet_run as run  # noqa: E402
 import test_packet_to_canonical as fixtures  # noqa: E402
 from tests.test_blast_evidence import MockBlastTools, S  # noqa: E402
@@ -1288,7 +1289,7 @@ class PracticalPacketRunTests(unittest.TestCase):
         handoff_root = Path(result["manifest"]).parent / "handoff"
         adopted_dir = self.root / "ordinary_adopted"
         command = [
-            sys.executable, str(HERE.parents[1] / "scripts" / "claim_review_session.py"),
+            sys.executable, str(REPO / "scripts" / "claim_review_session.py"),
             "finish-wet-review", "--handoff", str(handoff_root),
             "--completion-sha256", run.digest(handoff_root / "completion.json"),
             "--out", str(adopted_dir), "--proposals", str(proposal),
@@ -1299,10 +1300,10 @@ class PracticalPacketRunTests(unittest.TestCase):
         b_manifest = Path(result["route_b_execution"]["path"])
         b_manifest_bytes = b_manifest.read_bytes()
         b_manifest.write_text("{}\n", encoding="utf-8")
-        tampered_result = subprocess.run(command, cwd=HERE.parents[1], capture_output=True, text=True)
+        tampered_result = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
         self.assertNotEqual(0, tampered_result.returncode)
         b_manifest.write_bytes(b_manifest_bytes)
-        adopted_result = subprocess.run(command, cwd=HERE.parents[1], capture_output=True, text=True)
+        adopted_result = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
         self.assertEqual(0, adopted_result.returncode, adopted_result.stderr)
         adopted = json.loads(adopted_result.stdout)
         self.assertEqual("completed_evidence_scoped_selection", adopted["state"])
