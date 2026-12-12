@@ -1,6 +1,6 @@
 """Resume practical A/B packets plus optional Direct C through canonical Wet.
 
-No model calls: prepare -> real B responses -> review -> finish.
+No model calls: prepare -> review -> finish. Optional B responses enter at review.
 External metadata retrieval is opt-in and sealed before offline verification.
 Initial-candidate policy does not require independent content review; legacy
 content policies retain actual reviews or explicit no-source non-execution.
@@ -503,7 +503,7 @@ def finish_report(out: Path, case_id: str, state: str, handoff: dict) -> str:
     return str(path)
 
 
-def prepare(config_path: Path, out: Path) -> dict:
+def prepare(config_path: Path, out: Path, *, route_b_not_run: str | None = None) -> dict:
     from Bio import SeqIO
     from candidate_qtl.route_b_prepare import RESOURCE_ENV, route_b_prepare
     from candidate_qtl.reference_gene_resolution import reference_gene_resolve
@@ -512,7 +512,6 @@ def prepare(config_path: Path, out: Path) -> dict:
         capture_shared_protein_db, extract_reference_interval,
         prepare_reference_asset, validate_shared_protein_db,
     )
-    from candidate_qtl.route_b_semantic_bundle import build_route_b_semantic_bundle
     from candidate_qtl.source_verify import source_verify
 
     config_path = config_path.resolve()
@@ -528,7 +527,11 @@ def prepare(config_path: Path, out: Path) -> dict:
     ordinary_fields = {"case_id", "focal_species", "phenotype", "interval"}
     packet_mode = "packet_a" in config or "packet_b" in config
     ordinary_mode = "reference_fasta" in config or "annotation_gff3" in config
-    required = identities | {"a_payload"}
+    skip_b = route_b_not_run is not None
+    if skip_b and not route_b_not_run.strip():
+        raise ValueError("--route-b-not-run requires a non-empty reason")
+    required_identities = {"a_model", "a_proposer_id"} if skip_b else identities
+    required = required_identities | {"a_payload"}
     allowed = path_keys | identities | ordinary_fields | {
         "candidate_admission_policy", "a_payload_source", "external_retrieval"} | (
         {"seqid_map", "reference_storage", "reference_version", "reference_cache_dir",
@@ -764,12 +767,18 @@ def prepare(config_path: Path, out: Path) -> dict:
         db_manifest = inputs / "protein_db_asset.json"
         write(db_manifest, db_asset)
         copied["protein_db_asset_manifest"] = str(db_manifest)
-    bundle = build_route_b_semantic_bundle(b0["interval_gene_atlas"], str(out / "bundle"),
-        phenotype=a["phenotype"], literature_arg=copied.get("literature"),
-        lookup_arg=b0.get("interval_reverse_lookup"),
-        identity_hits_arg=b0.get("identity_hits"), case_id=a["case_id"],
-        b_review_membership_policy=INITIAL_POLICY if admission_policy == INITIAL_POLICY else "source_function_v1",
-        focal_species=a["focal_species"])
+    # The interval atlas is shared by A/C and B. Only B needs a research bundle.
+    if skip_b:
+        research = {"state": "prepared_without_b", "route_b_not_run": route_b_not_run.strip()}
+    else:
+        from candidate_qtl.route_b_semantic_bundle import build_route_b_semantic_bundle
+        bundle = build_route_b_semantic_bundle(b0["interval_gene_atlas"], str(out / "bundle"),
+            phenotype=a["phenotype"], literature_arg=copied.get("literature"),
+            lookup_arg=b0.get("interval_reverse_lookup"),
+            identity_hits_arg=b0.get("identity_hits"), case_id=a["case_id"],
+            b_review_membership_policy=INITIAL_POLICY if admission_policy == INITIAL_POLICY else "source_function_v1",
+            focal_species=a["focal_species"])
+        research = {"state": "awaiting_b_response", "bundle": bundle}
     imported = import_a_payload(copied["a_payload"], out / "a_import",
                                 case_id=a["case_id"], model=config["a_model"],
                                 payload_source=a_payload_source)
@@ -819,11 +828,11 @@ def prepare(config_path: Path, out: Path) -> dict:
     sources = source_verify(resolved["mechanisms_resolved"], str(out / "a_sources"),
                             cache_arg=copied.get("source_cache"), allow_external_api=False,
                             verification_policy=admission_policy, focal_species=a["focal_species"])
-    return seal(out, {"state": "awaiting_b_response", "case_id": a["case_id"],
+    return seal(out, {**research, "case_id": a["case_id"],
         "candidate_admission_policy": admission_policy, "external_retrieval": retrieval,
-        "focal_species": a["focal_species"], "inputs": copied, "b0": b0, "bundle": bundle,
+        "focal_species": a["focal_species"], "inputs": copied, "b0": b0,
         "a_import": imported, "a_resolved": resolved, "a_sources": sources,
-        "identities": {key: config[key] for key in identities},
+        "identities": {key: config[key] for key in required_identities},
         "ordinary_case": ({key: config[key] for key in ("case_id", "focal_species", "phenotype", "interval")}
                           | {"reference_storage": reference_storage}
                           | ({"reference_version": config["reference_version"]} if shared_reference else {})
@@ -832,44 +841,20 @@ def prepare(config_path: Path, out: Path) -> dict:
         "prediction_calls": 0})
 
 
-def review(prepared: Path, expected: str, responses: Path, out: Path,
-           b_execution_manifest: Path | None = None, *,
-           source_cache: Path | None = None, record_cache: Path | None = None,
-           route_b_not_run: str | None = None) -> dict:
-    from candidate_qtl.claim_review_session import build_no_source_review, prepare_session
+PREPARED_STATES = ("awaiting_b_response", "prepared_without_b")
+
+
+def _session_routes(prepared: dict) -> tuple[str, ...]:
+    return ("a",) if prepared["state"] == "prepared_without_b" else ("a", "b")
+
+
+def _review_b(state: dict, responses: Path, out: Path, b_execution_manifest: Path | None,
+              route_b_not_run: str | None, caches: dict, materials: dict) -> tuple[dict, dict, dict]:
+    """Import a real B submission or validate an older all-unevaluated submission."""
     from candidate_qtl.route_b_semantic_import import import_route_b_semantic_proposals
     from candidate_qtl.route_b_semantic_source_verify import verify_route_b_semantic_sources
     from candidate_qtl.source_verify import source_verify
 
-    prepared = prepared.resolve()
-    state = load_stage(prepared, expected, "awaiting_b_response")
-    from candidate_qtl.bibliography import INITIAL_POLICY
-    admission_policy = state.get("candidate_admission_policy", "content_v1")
-    supplied = {key: path.absolute() for key, path in
-                (("source_cache", source_cache), ("record_cache", record_cache)) if path is not None}
-    for key, path in supplied.items():
-        if path.is_symlink() or not (path.is_file() or path.is_dir()):
-            raise ValueError(f"{key} must be a regular file or directory")
-        if key == "record_cache" and not path.is_dir():
-            raise ValueError("record_cache must be a regular records directory")
-        if path.is_dir() and any(p.is_symlink() or not (p.is_file() or p.is_dir())
-                                 for p in path.rglob("*")):
-            raise ValueError(f"{key} directory contains a symlink or non-regular input")
-    guards = [prepared.parent, responses, *supplied.values()]
-    if b_execution_manifest is not None:
-        guards.append(b_execution_manifest)
-    out = fresh_output(out, guards)
-    caches = {key: state["inputs"].get(key) for key in ("source_cache", "record_cache")}
-    materials = {}
-    if supplied:
-        (out / "inputs").mkdir()
-    for key, path in supplied.items():
-        target = out / "inputs" / (key if path.is_dir() else key + path.suffix)
-        caches[key] = snapshot(path, target)
-        materials[key] = {"source": str(path), "snapshot": str(target),
-                          "files": {str(p.relative_to(target)): digest(p)
-                                    for p in sorted(target.rglob("*")) if p.is_file()}
-                          if target.is_dir() else {target.name: digest(target)}}
     raw = snapshot(responses, out / "b_response.json")
     if route_b_not_run is not None:
         if b_execution_manifest is not None:
@@ -882,7 +867,6 @@ def review(prepared: Path, expected: str, responses: Path, out: Path,
     bundle = state["bundle"]
     imported = import_route_b_semantic_proposals(bundle["bundle"], bundle["prompts"],
         raw, str(out / "b_import"), case_id=state["case_id"])
-    live_b = None
     if (state.get("external_retrieval") or {}).get("enabled"):
         # The prepared stage opted into live metadata retrieval, so B's cited
         # papers get the same sealed ID/title cache instead of depending on the
@@ -904,8 +888,65 @@ def review(prepared: Path, expected: str, responses: Path, out: Path,
             cache_arg=caches["source_cache"], allow_external_api=False,
             id_column="claim_id", source_column="source_id")
         records = Path(captured["source_review_records"])
+    inputs = dict(hypotheses=imported["proposals"], sources=str(records),
+                  proposal=raw, bundle=bundle["bundle"], source_verification=sources["source_verification"])
+    return route_b_execution, {"b_import": imported, "b_sources": sources}, inputs
+
+
+def review(prepared: Path, expected: str, responses: Path | None, out: Path,
+           b_execution_manifest: Path | None = None, *,
+           source_cache: Path | None = None, record_cache: Path | None = None,
+           route_b_not_run: str | None = None) -> dict:
+    from candidate_qtl.claim_review_session import build_no_source_review, prepare_session
+    from candidate_qtl.source_verify import source_verify
+
+    prepared = prepared.resolve()
+    state = load_stage(prepared, expected, PREPARED_STATES)
+    from candidate_qtl.bibliography import INITIAL_POLICY
+    admission_policy = state.get("candidate_admission_policy", "content_v1")
+    supplied = {key: path.absolute() for key, path in
+                (("source_cache", source_cache), ("record_cache", record_cache)) if path is not None}
+    for key, path in supplied.items():
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError(f"{key} must be a regular file or directory")
+        if key == "record_cache" and not path.is_dir():
+            raise ValueError("record_cache must be a regular records directory")
+        if path.is_dir() and any(p.is_symlink() or not (p.is_file() or p.is_dir())
+                                 for p in path.rglob("*")):
+            raise ValueError(f"{key} directory contains a symlink or non-regular input")
+    skip_b = state["state"] == "prepared_without_b"
+    if skip_b and any(arg is not None for arg in (responses, b_execution_manifest, route_b_not_run)):
+        raise ValueError("prepared_without_b cannot accept Route B responses, manifest or override")
+    if not skip_b and responses is None:
+        raise ValueError("--responses required for a prepared Route B bundle")
+    guards = [prepared.parent, *supplied.values()]
+    if responses is not None:
+        guards.append(responses)
+    if b_execution_manifest is not None:
+        guards.append(b_execution_manifest)
+    out = fresh_output(out, guards)
+    caches = {key: state["inputs"].get(key) for key in ("source_cache", "record_cache")}
+    materials = {}
+    if supplied:
+        (out / "inputs").mkdir()
+    for key, path in supplied.items():
+        target = out / "inputs" / (key if path.is_dir() else key + path.suffix)
+        caches[key] = snapshot(path, target)
+        materials[key] = {"source": str(path), "snapshot": str(target),
+                          "files": {str(p.relative_to(target)): digest(p)
+                                    for p in sorted(target.rglob("*")) if p.is_file()}
+                          if target.is_dir() else {target.name: digest(target)}}
+    if skip_b:
+        route_b_execution = {"state": ROUTE_B_NOT_RUN_STATE, "reason": state["route_b_not_run"],
+                             "prompt_count": 0, "completed_count": 0, "not_evaluated_count": 0}
+        b_artifacts = {}
+        b_inputs = None
+    else:
+        route_b_execution, b_artifacts, b_inputs = _review_b(
+            state, responses, out, b_execution_manifest, route_b_not_run, caches, materials)
+    refreshed = "b_bibliography" in materials
     a_sources = state["a_sources"]
-    if source_cache is not None or live_b is not None:
+    if source_cache is not None or refreshed:
         # Recheck sources of the exact resolved A rows, without rerunning its
         # proposal/import/reference resolution or changing the frozen IDs.
         a_sources = source_verify(state["a_resolved"]["mechanisms_resolved"], str(out / "a_sources"),
@@ -914,14 +955,13 @@ def review(prepared: Path, expected: str, responses: Path, out: Path,
     sessions = {}
     machine_reviews = {}
     independent_review_routes = []
-    for route in ("a", "b"):
+    for route in _session_routes(state):
         session_inputs = {"records": caches["record_cache"]}
         if route == "a":
             session_inputs.update(hypotheses=a_sources["mechanisms_with_verified_sources"],
                 sources=a_sources["source_review_records"], proposal=state["inputs"]["a_payload"])
         else:
-            session_inputs.update(hypotheses=imported["proposals"], sources=str(records),
-                proposal=raw, bundle=bundle["bundle"], source_verification=sources["source_verification"])
+            session_inputs.update(b_inputs)
         sessions[route] = prepare_session(str(out / route), route=route, inputs=session_inputs,
             proposer_id=state["identities"][route + "_proposer_id"],
             proposer_model=state["identities"][route + "_model"],
@@ -939,16 +979,16 @@ def review(prepared: Path, expected: str, responses: Path, out: Path,
             write(response, build_no_source_review(prompt, route))
             machine_reviews[route] = {"response": response.name,
                 "reviewer_id": "no-source-machine-" + route, "reviewer_model": "not_invoked"}
-    load_stage(prepared, expected, "awaiting_b_response")
+    load_stage(prepared, expected, PREPARED_STATES)
     return seal(out, {"state": "ready_for_initial_candidates" if admission_policy == INITIAL_POLICY else "awaiting_independent_reviews", "case_id": state["case_id"],
         "candidate_admission_policy": admission_policy,
         "prepared": str(prepared), "prepared_sha256": expected, "sessions": sessions,
         "machine_reviews": machine_reviews, "independent_review_routes": independent_review_routes,
-        "b_import": imported, "b_sources": sources, "route_b_execution": route_b_execution,
+        **b_artifacts, "route_b_execution": route_b_execution,
         **({"review_materials": materials, "a_sources": a_sources,
             "a_resolved_input": {"path": state["a_resolved"]["mechanisms_resolved"],
                                  "sha256": digest(Path(state["a_resolved"]["mechanisms_resolved"]))}}
-           if supplied or live_b is not None else {}),
+           if supplied or refreshed else {}),
         "prediction_calls": 0})
 
 
@@ -1003,16 +1043,19 @@ def finish(reviewed: Path, expected: str, reviews_path: Path | None, out: Path,
     stage = load_stage(reviewed, expected, ("ready_for_initial_candidates", "awaiting_independent_reviews"))
     if route_c_status and c_execution.get("case_id") != stage["case_id"]:
         raise ValueError("Route C status case_id does not match the frozen case")
-    prepared = load_stage(Path(stage["prepared"]), stage["prepared_sha256"], "awaiting_b_response")
+    prepared = load_stage(Path(stage["prepared"]), stage["prepared_sha256"], PREPARED_STATES)
     reviews = read(reviews_path) if reviews_path is not None else {}
-    if set(reviews) - {"a", "b"}:
+    routes = _session_routes(prepared)
+    if set(stage["sessions"]) != set(routes):
+        raise ValueError("review sessions do not match prepared routes")
+    if set(reviews) - set(routes):
         raise ValueError("unknown review route")
     # Explicit answers always win, including reviews from older frozen stages.
     # Only new stages carry sealed machine records for omitted empty-source routes.
     for route, spec in stage.get("machine_reviews", {}).items():
         if route in reviews:
             continue
-        if route not in {"a", "b"}:
+        if route not in routes:
             raise ValueError("unknown machine review route")
         response = (reviewed.parent / spec["response"]).resolve()
         if (not response.is_relative_to(reviewed.parent)
@@ -1026,8 +1069,8 @@ def finish(reviewed: Path, expected: str, reviews_path: Path | None, out: Path,
     initial = stage.get("candidate_admission_policy") == INITIAL_POLICY
     if initial and reviews:
         raise ValueError("initial-candidate policy needs no independent review response")
-    if not initial and set(reviews) != {"a", "b"}:
-        raise ValueError("independent review responses required for routes: " + ", ".join(sorted({"a", "b"} - set(reviews))))
+    if not initial and set(reviews) != set(routes):
+        raise ValueError("independent review responses required for routes: " + ", ".join(sorted(set(routes) - set(reviews))))
     # Finish in copies: neither preparation nor the frozen review requests change.
     out = fresh_output(out, [reviewed.parent, Path(stage["prepared"]).parent,
                              *([route_c_status] if route_c_status else [])])
@@ -1039,7 +1082,7 @@ def finish(reviewed: Path, expected: str, reviews_path: Path | None, out: Path,
         c_execution["status_path"] = str(status_snapshot)
         c_execution["status_sha256"] = digest(status_snapshot)
     completions = {}
-    for route in ("a", "b"):
+    for route in routes:
         spec = reviews.get(route, {})
         response_root = reviews_path.resolve().parent if reviews_path is not None else reviewed.parent
         response = (response_root / spec["response"]).resolve() if not initial else None
@@ -1056,7 +1099,7 @@ def finish(reviewed: Path, expected: str, reviews_path: Path | None, out: Path,
         b_execution["path"] = str(b_manifest_snapshot)
         b_execution["sha256"] = digest(b_manifest_snapshot)
     b_root = Path(prepared["inputs"]["packet_b"])
-    result = handoff_sessions(str(out / "a"), str(out / "b"), str(out / "handoff"),
+    result = handoff_sessions(str(out / "a"), str(out / "b") if "b" in routes else None, str(out / "handoff"),
         genes_arg=str(b_root / "candidates.tsv"), proteins_arg=str(b_root / "candidate_proteins.fa"),
         atlas_arg=prepared["b0"]["interval_gene_atlas"],
         family_index_arg=prepared["inputs"].get("family_index"),
@@ -1072,13 +1115,13 @@ def finish(reviewed: Path, expected: str, reviews_path: Path | None, out: Path,
     result["route_b_execution"] = result.get("execution_context", {}).get("route_b_execution", b_execution)
     result["route_c_execution"] = result.get("execution_context", {}).get("route_c_execution", c_execution)
     load_stage(reviewed, expected, ("ready_for_initial_candidates", "awaiting_independent_reviews"))
-    load_stage(Path(stage["prepared"]), stage["prepared_sha256"], "awaiting_b_response")
+    load_stage(Path(stage["prepared"]), stage["prepared_sha256"], PREPARED_STATES)
     state = (result["wet"]["handoff_state"] if allow_provisional_wet and
              result["wet"]["handoff_state"] == "provisional_adopted_wet" else
              result["state"] if result["wet"].get("wet_candidates") else result["wet"]["handoff_state"])
     report = finish_report(out, stage["case_id"], state, result)
     return seal(out, {"state": state, "case_id": stage["case_id"], "report": report,
-        "handoff": result, "reviews": completions, "b_import": stage["b_import"],
+        "handoff": result, "reviews": completions, **({"b_import": stage["b_import"]} if "b" in routes else {}),
         "review_stage": {"path": str(reviewed), "sha256": expected},
         "route_c_input": ({"members": str(route_c_members.resolve()),
                            "members_sha256": c_members_digest,
@@ -1108,7 +1151,7 @@ def audit(finished: Path, expected: str) -> dict:
     reviewed_file = Path(str(review_ref["path"])).resolve()
     reviewed = load_stage(reviewed_file, str(review_ref["sha256"]), ("ready_for_initial_candidates", "awaiting_independent_reviews"))
     prepared_file = Path(str(reviewed["prepared"])).resolve()
-    prepared = load_stage(prepared_file, str(reviewed["prepared_sha256"]), "awaiting_b_response")
+    prepared = load_stage(prepared_file, str(reviewed["prepared_sha256"]), PREPARED_STATES)
     case_id = str(stage.get("case_id", ""))
     if not case_id or any(value.get("case_id") != case_id for value in (reviewed, prepared)):
         raise ValueError("audit stage case_id mismatch")
@@ -1203,13 +1246,15 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prepare")
     p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--route-b-not-run", metavar="REASON",
+                   help="Prepare A/C without generating B prompts or requiring a B response")
     for name, anchor, response in (("review", "prepared", "responses"), ("finish", "reviewed", "reviews")):
         p = sub.add_parser(name)
         p.add_argument("--" + anchor, type=Path, required=True)
         p.add_argument("--sha256", required=True)
-        p.add_argument("--" + response, type=Path, required=name == "review",
+        p.add_argument("--" + response, type=Path,
                        help="Optional legacy content-review specs; initial candidates need no review responses"
-                       if name == "finish" else None)
+                       if name == "finish" else "Required unless prepare used --route-b-not-run")
         if name == "review":
             p.add_argument("--b-execution-manifest", type=Path)
             p.add_argument("--route-b-not-run", metavar="REASON",
@@ -1232,7 +1277,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sha256", required=True)
     args = parser.parse_args(argv)
     if args.command == "prepare":
-        result = prepare(args.config, args.out_dir)
+        result = prepare(args.config, args.out_dir, route_b_not_run=args.route_b_not_run)
     elif args.command == "review":
         result = review(args.prepared, args.sha256, args.responses, args.out_dir,
                         args.b_execution_manifest, source_cache=args.source_cache, record_cache=args.record_cache,

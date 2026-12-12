@@ -103,6 +103,18 @@ class ClaimReviewSessionTests(unittest.TestCase):
         self.assertEqual({"requested": 1, "returned": 0, "missing": 1}, result["review_counts"])
         self.assertEqual(0, result["verification"]["verified_count"])
 
+    def test_missing_b_session_must_be_explicit_and_empty(self):
+        for evidence, error in [
+            (None, "explicit not_run_optional"),
+            ({"state": "completed"}, "explicit not_run_optional"),
+            ({"state": "not_run_optional", "prompt_count": 1, "completed_count": 1,
+              "not_evaluated_count": 0, "reason": "invalid"}, "zero B prompts"),
+        ]:
+            with self.subTest(evidence=evidence), self.assertRaisesRegex(ValueError, error):
+                handoff_sessions(str(self.session), None, str(self.root / "out"),
+                                 genes_arg="", proteins_arg="", atlas_arg="", route_b_execution=evidence,
+                                 allow_unrecorded_route_b=True)
+
     def test_execution_context_validation_is_fail_closed(self):
         prompts = self.root / "route-b-prompts.jsonl"
         prompts.write_text(json.dumps({"prompt_id": "p1", "route_b_unit_id": "u1", "case_id": "case403"}) + "\n", encoding="utf-8")

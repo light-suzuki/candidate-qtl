@@ -212,6 +212,22 @@ Tierの説明では全paper reportsを調べる。代表Tierが他種論文で�
 
 OpenCodeの`opencode_manager.opencode_config`は通常のB担当に`websearch`/`webfetch`を許可するが、`science_adapter`では固定回答用に`websearch`を除去し、`webfetch`も`allow_public_webfetch`時だけ許可する。このadapterを通常Bの探索担当として起動しない。通常の検索可能な担当が調査と資料の引渡しを行い、adapterを使う場合はその後の凍結済み回答・検証に用途を限定する。設定生成はツールの利用成功を保証しないため、実際の担当環境で検索/取得が利用可能かを確認し、API認証エラー・通信失敗・取得成功を分けて記録する。
 
+#### A/C のみで実行する場合
+
+`prepare` で B の省略理由を指定する。区間台帳と配列は A/C でも使う。`b_proposer_id` と `b_model` は省略できる。
+
+```bash
+h=workflow/practical_packet_run.py
+run=/mnt/c/cqtl-run/my-case
+python $h prepare --config "$run/config.json" --route-b-not-run "A/Cのみ実行" --out-dir "$run/01-prepared"
+python $h review --prepared "$PREPARED_MANIFEST" --sha256 "$PREPARED_SHA" --out-dir "$run/02-reviewed"
+python $h finish --reviewed "$REVIEWED_MANIFEST" --sha256 "$REVIEWED_SHA" --route-c-members "$C_MEMBERS" --route-c-manifest "$C_MANIFEST" --out-dir "$run/03-first-wet"
+```
+
+`prepared_without_b` は B のプロンプト、回答、レビューセッションを作らない。B 由来の境界比較資料も付かない。`review` に B の回答、実行記録、理由の上書きを渡すと停止する。後で B を追加する場合は別の出力先で `prepare` から実行する。監査では B を `not_run_optional`、生成プロンプト数を 0 と記録する。未調査を陰性と解釈しない。
+
+#### A/C に B を加える場合
+
 上記venvを有効にした、通常の `initial_bibliography_v1` のWSL bash例。`$run`以下の各出力は別directoryとし、既存stageの中身を書き換えない。各段のJSONに記録された `manifest` と `sha256` を次段へ渡す。
 
 ```bash
@@ -231,7 +247,7 @@ python $h review --prepared $PREPARED_MANIFEST --sha256 $PREPARED_SHA --response
 python $h finish --reviewed $REVIEWED_MANIFEST --sha256 $REVIEWED_SHA --route-c-members $C_MEMBERS --route-c-manifest $C_MANIFEST --max-adaptive-rounds 2 --out-dir "$run/03-first-wet"
 ```
 
-任意のBを実行しない場合（A/C優先）は、`scripts/agentic_route_b.py merge --prompts $PROMPTS --out "$run/b-not-run.json"` で全promptを`not_evaluated` にした応答を作り、`review ... --responses "$run/b-not-run.json" --route-b-not-run "<理由>"` を使う。完了済みのB回答が1件でもあれば拒否し、`--b-execution-manifest` とは併用できない。reportとauditではBを `not_run_optional` と表示し、実行済みや陰性として数えない。
+すでに `awaiting_b_response` まで進めた案件で B の調査を見送る場合に限り、`scripts/agentic_route_b.py merge --prompts $PROMPTS --out "$run/b-not-run.json"` で全promptを`not_evaluated` にした応答を作り、`review ... --responses "$run/b-not-run.json" --route-b-not-run "<理由>"` を使う。完了済みのB回答が1件でもあれば拒否し、`--b-execution-manifest` とは併用できない。reportとauditではBを `not_run_optional` と表示し、実行済みや陰性として数えない。
 
 通常の `initial_bibliography_v1` では、`review` は `state=ready_for_initial_candidates` を封印し、独立原文レビューを要求しない。`finish` は非空の `--reviews` 回答を受け取ると停止するため、原文の有無によらずこの引数を省く。この状態は初期候補の採用へ進めるcheckpointであり、独立した意味レビューの実施やWet境界比較の完了を表さない。Bの機能解釈、転移検証、必要なWet境界の採用・保留比較は既存の手順で行う。
 

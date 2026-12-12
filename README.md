@@ -88,16 +88,15 @@ A parent agent (or a person) owns the case and dispatches Route A, Route C and o
 h=workflow/practical_packet_run.py
 run=/path/to/run
 cp workflow/practical_packet_run.ordinary.template.json "$run/config.json"   # then edit
-python $h prepare --config "$run/config.json" --out-dir "$run/01-prepared"
-# A/C-first without Route B: mark every B prompt not_evaluated, then review
-python scripts/agentic_route_b.py merge --prompts "$PROMPTS" --out "$run/b-not-run.json"
+python $h prepare --config "$run/config.json" --route-b-not-run "A/C only" \
+  --out-dir "$run/01-prepared"
 python $h review --prepared "$PREPARED_MANIFEST" --sha256 "$PREPARED_SHA" \
-  --responses "$run/b-not-run.json" --route-b-not-run "<reason>" --out-dir "$run/02-reviewed"
+  --out-dir "$run/02-reviewed"
 python $h finish --reviewed "$REVIEWED_MANIFEST" --sha256 "$REVIEWED_SHA" \
   --route-c-members "$C_MEMBERS" --route-c-manifest "$C_MANIFEST" --out-dir "$run/03-first-wet"
 ```
 
-Each stage prints its `manifest` and `sha256` for the next stage. With Route B, merge the real shard responses instead and pass `--b-execution-manifest`.
+Each stage prints its `manifest` and `sha256` for the next stage. For A/C alone, omit `b_proposer_id` and `b_model` from the config. To include B, omit `--route-b-not-run` from `prepare` and supply merged `--responses` and `--b-execution-manifest` to `review`.
 
 See the [ordinary-case runbook](docs/AGENTIC-QTL-CASE.ja.md) for Route A payloads, Direct C (`route-c-direct-freeze` → `route-c-direct-project` → `route-c-direct-members`), Route B sharding with `scripts/agentic_route_b.py`, and boundary review. Command details: [CLI guide](docs/CLI.ja.md) and [CLI reference](docs/CLI-REFERENCE.md).
 
