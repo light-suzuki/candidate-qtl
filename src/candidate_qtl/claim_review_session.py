@@ -766,7 +766,7 @@ def _validate_route_c_execution(value: dict | None, case_id: str, members_arg: s
     return normalized
 
 
-def handoff_sessions(a_session_arg: str, b_session_arg: str, out_arg: str, *,
+def handoff_sessions(a_session_arg: str, b_session_arg: str | None, out_arg: str, *,
                      genes_arg: str, proteins_arg: str, atlas_arg: str,
                      family_index_arg: str | None = None,
                      resources_arg: str | None = None,
@@ -784,7 +784,15 @@ def handoff_sessions(a_session_arg: str, b_session_arg: str, out_arg: str, *,
 
     sessions = {}
     review_routes = {}
-    for route, arg in (("a", a_session_arg), ("b", b_session_arg)):
+    route_b_not_run = (route_b_execution or {}).get("state") == "not_run_optional"
+    session_args = {"a": a_session_arg}
+    if b_session_arg is not None:
+        session_args["b"] = b_session_arg
+    elif not route_b_not_run:
+        raise ValueError("omitting the B session requires explicit not_run_optional")
+    elif any(route_b_execution.get(k) != 0 for k in ("prompt_count", "completed_count", "not_evaluated_count")):
+        raise ValueError("omitting the B session requires zero B prompts and responses")
+    for route, arg in session_args.items():
         root = runtime_path(arg).resolve()
         request, completed = _read(root / "request.json"), _read(root / "completion.json")
         if request["route"] != route:
@@ -801,8 +809,7 @@ def handoff_sessions(a_session_arg: str, b_session_arg: str, out_arg: str, *,
         "routes": review_routes,
     }
     aroot, areq, a = sessions["a"]
-    broot, breq, b = sessions["b"]
-    if not areq["case_id"] or areq["case_id"] != breq["case_id"]:
+    if not areq["case_id"] or ("b" in sessions and areq["case_id"] != sessions["b"][1]["case_id"]):
         raise ValueError("A/B review session case IDs must agree")
     case_id = areq["case_id"]
     # Resolve the same reusable reference-genome index used by guided-profile.
@@ -820,10 +827,14 @@ def handoff_sessions(a_session_arg: str, b_session_arg: str, out_arg: str, *,
                                    "validation": validation}
         if validation.get("manifest"):
             family_index_manifest_path = str(runtime_path(validation["manifest"]).resolve())
-    b_proposal = broot / str(breq["inputs"]["proposal"]) if "proposal" in breq.get("inputs", {}) else None
-    b_bundle = broot / str(breq["inputs"]["bundle"]) if "bundle" in breq.get("inputs", {}) else None
+    b_proposal = b_bundle = bc = None
+    breq = {}
+    if "b" in sessions:
+        broot, breq, b = sessions["b"]
+        bc = b["candidates"]
+        b_proposal = broot / str(breq["inputs"]["proposal"]) if "proposal" in breq.get("inputs", {}) else None
+        b_bundle = broot / str(breq["inputs"]["bundle"]) if "bundle" in breq.get("inputs", {}) else None
     unrecorded_route_b = route_b_execution is None or route_b_execution.get("state") == "not_recorded"
-    route_b_not_run = route_b_execution is not None and route_b_execution.get("state") == "not_run_optional"
     if not allow_unrecorded_route_b and unrecorded_route_b:
         raise ValueError("Route B execution manifest is required for canonical handoff")
     if route_b_not_run:
@@ -1101,16 +1112,16 @@ def handoff_sessions(a_session_arg: str, b_session_arg: str, out_arg: str, *,
     route_c_manifest_consumed = (
         str(c_context.get("manifest_path")) if c_context.get("manifest_path") else route_c_manifest_arg
     )
-    a_completion_target = output / "a_completion.json"
-    b_completion_target = output / "b_completion.json"
-    shutil.copyfile(aroot / "completion.json", a_completion_target)
-    shutil.copyfile(broot / "completion.json", b_completion_target)
+    completion_files = {}
+    for route, (root, _, _) in sessions.items():
+        target = output / f"{route}_completion.json"
+        shutil.copyfile(root / "completion.json", target)
+        completion_files[f"{route}_completion"] = {"path": str(target), "sha256": sha256(target)}
     _write(output / "inputs.json", {"case_id": case_id, "inputs": source_hashes,
                                     "claim_review": claim_review,
                                     "execution_context": execution_context,
                                     "post_freeze_identity_assessment": identity_descriptor,
-                                    "a_completion": {"path": str(a_completion_target), "sha256": sha256(a_completion_target)},
-                                    "b_completion": {"path": str(b_completion_target), "sha256": sha256(b_completion_target)}})
+                                    **completion_files})
     try:
         from .blast_panel import freeze_blast_panel, panel_from_verified_bait_panel
         from .blast_evidence import run_panel_blastp
@@ -1138,8 +1149,7 @@ def handoff_sessions(a_session_arg: str, b_session_arg: str, out_arg: str, *,
             route_a_bait_panel_arg=ap["panel"], route_a_projection_panel_arg=ap["projection_panel"],
             route_a_blast_arg=blast["evidence"], route_a_blast_eligible_arg=blast["eligible_hits"],
             genes_arg=genes_arg, case_id=case_id)
-        bc = b["candidates"]
-        if route_b_not_run:
+        if route_b_not_run and "b" in sessions:
             for key in ("candidates", "review_candidates"):
                 if len(pd.read_csv(bc[key], sep="\t", dtype=str)):
                     raise ValueError("Route B not-run state cannot contain candidate rows")

@@ -60,7 +60,7 @@ class PracticalPacketRunTests(unittest.TestCase):
     def prepare(self):
         return run.prepare(self.root / "config.json", self.root / "prepared")
 
-    def test_new_default_initial_candidates_finish_without_independent_review(self):
+    def _initial_case(self):
         config = run.read(self.root / "config.json")
         del config["candidate_admission_policy"]
         config["source_cache"] = "bibliography.json"
@@ -72,6 +72,66 @@ class PracticalPacketRunTests(unittest.TestCase):
             reported_phenotype="fasciated meristem", reported_process="meristem maintenance",
             phenotype_comparison="same_cellular_process")
         (self.root / "payload.json").write_text(json.dumps(raw))
+
+    def test_ac_prepare_omits_b_work_and_preserves_wet(self):
+        """Compare the A/C path with the existing all-unevaluated B protocol."""
+        from scripts.agentic_route_b import merge
+
+        self._initial_case()
+        config = run.read(self.root / "config.json")
+        run.write(self.root / "initial.json", config)
+        baseline = run.prepare(self.root / "initial.json", self.root / "prepared")
+        responses = self.root / "not-run.json"
+        merge(baseline["bundle"]["prompts"], [], str(responses), executor="not_run", model="not_run")
+        with self.assertRaisesRegex(ValueError, "--responses required"):
+            run.review(Path(baseline["manifest"]), baseline["sha256"], None, self.root / "missing")
+        old = run.review(Path(baseline["manifest"]), baseline["sha256"], responses,
+                         self.root / "old", route_b_not_run="A/C only")
+
+        config.pop("b_model")
+        config.pop("b_proposer_id")
+        run.write(self.root / "ac.json", config)
+        with self.assertRaisesRegex(ValueError, "non-empty reason"):
+            run.prepare(self.root / "ac.json", self.root / "blank", route_b_not_run="  ")
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            run.main(["prepare", "--config", str(self.root / "ac.json"), "--out-dir", str(self.root / "ac"),
+                      "--route-b-not-run", "A/C only"])
+        prepared = json.loads(stdout.getvalue())
+        self.assertNotIn("bundle", prepared)
+        self.assertFalse((self.root / "ac/bundle").exists())
+        self.assertTrue(Path(prepared["b0"]["interval_gene_atlas"]).is_file())
+        anchor = Path(prepared["manifest"])
+        for supplied, options in [(responses, {}), (None, {"b_execution_manifest": responses}),
+                                  (None, {"route_b_not_run": "change"})]:
+            with self.assertRaisesRegex(ValueError, "prepared_without_b"):
+                run.review(anchor, prepared["sha256"], supplied, self.root / "invalid", **options)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            run.main(["review", "--prepared", str(anchor), "--sha256", prepared["sha256"],
+                      "--out-dir", str(self.root / "new")])
+        new = json.loads(stdout.getvalue())
+        self.assertEqual({"a"}, set(new["sessions"]))
+        self.assertFalse(any(p.name.startswith("b") for p in (self.root / "new").iterdir()))
+        hits = "Q6UD73\tG1\t100\t120\t120\t120\t1\t120\t1\t120\t1e-40\t200\n"
+        results = []
+        for reviewed, name in [(old, "old-finish"), (new, "new-finish")]:
+            with MockBlastTools(raw_hits=hits):
+                finished = run.finish(Path(reviewed["manifest"]), reviewed["sha256"], None, self.root / name)
+            wet = pd.read_csv(finished["handoff"]["wet"]["wet_candidates"], sep="\t", dtype=str)
+            self.assertGreater(len(wet), 0)
+            results.append(wet[["candidate_gene_id", "relevance_tier", "membership_basis"]])
+        pd.testing.assert_frame_equal(*results)
+        self.assertEqual({"a"}, set(finished["reviews"]))
+        self.assertFalse((self.root / "new-finish/handoff/b_completion.json").exists())
+        audit = run.audit(Path(finished["manifest"]), finished["sha256"])
+        self.assertEqual("not_run_optional", audit["route_b_execution"]["state"])
+        self.assertEqual("A/C only", audit["route_b_execution"]["reason"])
+        self.assertEqual(0, audit["route_b_execution"]["prompt_count"])
+        self.assertIsNone(audit["source_records_presented_to_review"]["b"])
+
+    def test_new_default_initial_candidates_finish_without_independent_review(self):
+        self._initial_case()
         prepared = self.prepare()
         self.assertEqual("initial_bibliography_v1", prepared["candidate_admission_policy"])
         self.assertIn("initial_tier", Path(prepared["bundle"]["prompts"]).read_text())
@@ -1423,6 +1483,22 @@ class PracticalPacketRunTests(unittest.TestCase):
             "research_receipt_path": str(receipt), "research_receipt_sha256": run.digest(receipt)})
         empty_finished = run.finish(Path(reviewed["manifest"]), reviewed["sha256"], None, self.root / "empty_c_finished",
             route_c_members=c_members, route_c_manifest=c_manifest, route_c_status=empty_status)
+        # Same ordinary FASTA/GFF, legacy content policy and real BLAST, without a B session.
+        ac = run.prepare(self.root / "config.json", self.root / "ac_only", route_b_not_run="A/C only")
+        ac_review = run.review(Path(ac["manifest"]), ac["sha256"], None, self.root / "ac_review")
+        ac_result = run.finish(Path(ac_review["manifest"]), ac_review["sha256"], None, self.root / "ac_result",
+                               route_c_members=c_members, route_c_manifest=c_manifest, route_c_status=empty_status)
+        self.assertEqual("completed_empty", ac_result["handoff"]["execution_context"]["route_c_execution"]["state"])
+        self.assertEqual({"a"}, set(ac_result["reviews"]))
+        # Independent BLAST runs fingerprint their own input files. Compare every
+        # column, normalizing just those nested per-run fingerprints.
+        def wet_table(result):
+            table = pd.read_csv(result["handoff"]["wet"]["wet_candidates"], sep="\t", dtype=str, keep_default_na=False)
+            table["relevance_evidence_json"] = table["relevance_evidence_json"].str.replace(
+                r'(input_fingerprint[^a-z0-9]{1,12})[0-9a-f]{64}', r'\1<fingerprint>', regex=True)
+            return table
+
+        pd.testing.assert_frame_equal(wet_table(empty_finished), wet_table(ac_result))
         sealed = empty_finished["handoff"]["execution_context"]["route_c_execution"]
         self.assertEqual("completed_empty", sealed["state"])
         sealed_receipt = run.read(Path(sealed["research_receipt_path"]))

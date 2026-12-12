@@ -66,7 +66,7 @@ def preflight_payload_file(path: str | Path, freeze_manifest_arg: str | Path | N
     """
     from .core import runtime_path
     from .paper_reports import imported_paper_fields
-    from .phenotype_investigation_legacy import _payload_records
+    from .phenotype_investigation import _payload_records
 
     payload = runtime_path(str(path))
     try:

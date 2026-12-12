@@ -88,16 +88,15 @@ Windowsでは`./scripts/install-local.ps1 -AddToUserPath`も使えます。
 h=workflow/practical_packet_run.py
 run=/path/to/run
 cp workflow/practical_packet_run.ordinary.template.json "$run/config.json"   # 編集して使う
-python $h prepare --config "$run/config.json" --out-dir "$run/01-prepared"
-# Bを使わないA/C優先：全Bプロンプトをnot_evaluatedにしてからreview
-python scripts/agentic_route_b.py merge --prompts "$PROMPTS" --out "$run/b-not-run.json"
+python $h prepare --config "$run/config.json" --route-b-not-run "A/Cのみ実行" \
+  --out-dir "$run/01-prepared"
 python $h review --prepared "$PREPARED_MANIFEST" --sha256 "$PREPARED_SHA" \
-  --responses "$run/b-not-run.json" --route-b-not-run "<理由>" --out-dir "$run/02-reviewed"
+  --out-dir "$run/02-reviewed"
 python $h finish --reviewed "$REVIEWED_MANIFEST" --sha256 "$REVIEWED_SHA" \
   --route-c-members "$C_MEMBERS" --route-c-manifest "$C_MANIFEST" --out-dir "$run/03-first-wet"
 ```
 
-各段は次段に渡す`manifest`と`sha256`を出力します。Bを実行する場合は実際のshard回答をmergeし、`--b-execution-manifest`を渡します。
+各段は次段に渡す`manifest`と`sha256`を出力します。A/Cだけなら設定の `b_proposer_id` と `b_model` は省略できます。Bも調査する場合は `prepare` で `--route-b-not-run` を外し、`review` に統合した `--responses` と `--b-execution-manifest` を渡します。
 
 A経路の回答形式、Direct C（`route-c-direct-freeze` → `route-c-direct-project` → `route-c-direct-members`）、`scripts/agentic_route_b.py`によるBの分割、境界レビューは[通常案件の手順](docs/AGENTIC-QTL-CASE.ja.md)を参照してください。コマンドの詳細は[CLI案内](docs/CLI.ja.md)と[CLIリファレンス](docs/CLI-REFERENCE.md)にあります。
 
