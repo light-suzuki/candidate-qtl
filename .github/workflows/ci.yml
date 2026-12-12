@@ -14,13 +14,13 @@ jobs:
       matrix:
         python-version: ["3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The core suite contains an intentional invariant test against
           # origin/main. PR merge-ref checkouts at the default depth do not
           # create that remote-tracking ref, so fetch full history here.
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -65,8 +65,8 @@ jobs:
     # is never exercised. Kept separate so the reproducible pinned run is not
     # widened by an unpinned optional dependency.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -79,8 +79,8 @@ jobs:
     name: Ruff (real-defect lint)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install ruff
@@ -90,8 +90,8 @@ jobs:
     name: Build + clean install
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install build
@@ -121,8 +121,8 @@ jobs:
     name: BLAST+ integration smoke
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install BLAST+
@@ -140,7 +140,7 @@ jobs:
     # runtime is WSL, so this job validates the Windows-native entry point -- the
     # PowerShell wrapper -- rather than a native package install.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Parse-check candidate-qtl.ps1
         shell: pwsh
         run: |
