@@ -40,7 +40,7 @@ def _records() -> tuple[CommandSurface, ...]:
     # details; this table is the source of surface ownership.
     groups = {
         "production_core": "assembly assays blast_panel budget comparative diagnostics evidence extraction family homolog_linking mapping orchestration orthology package ranking scenarios tnt1 variants wet".split(),
-        "production_optional": "llm budget_llm".split(),
+        "production_optional": "llm budget_llm route_d".split(),
         "screening": "discovery".split(),
         "research": "research retrieval".split(),
         "benchmark": "benchmark paired_benchmark".split(),
@@ -51,6 +51,7 @@ def _records() -> tuple[CommandSurface, ...]:
     # module, without importing those modules.  The declarations are mirrored
     # here as command -> module lists and validated against loaded handlers.
     commands = {
+      "route_d": "route-d",
       "assembly": "assembly-bridge multi-reference-locus-union", "assays": "assay-plan benchmark-reference collect-sanger-markers exon-coverage-check exon-sequencing-plan primer-plan primerblast-import",
       "blast_panel": "blast-panel-freeze blast-panel-search blast-panel-verify", "budget": "adaptive-refinement-apply adaptive-synthesis-import adaptive-synthesis-request budget-run candidate-budget-gate llm-usage supported-member-union wet-candidate-handoff",
       "budget_llm": "budget-llm-review", "comparative": "comparative-locus-benchmark comparative-locus-reconstruct external-rank propagate-terms reference-panel route-b-semantic-bundle route-b-semantic-candidates route-b-semantic-import route-b-semantic-source-verify route-b-semantic-transfer-verify semantic-claims-freeze",

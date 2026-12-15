@@ -14,7 +14,7 @@ CORE_MODULE_NAMES = (
     "diagnostics", "discovery", "evidence", "extraction", "family",
     "homolog_linking", "llm", "mapping", "orchestration", "orthology", "package",
     "ranking", "scenarios", "tnt1",
-    "variants", "wet", "production_research", "production_direct_c",
+    "variants", "wet", "production_research", "production_direct_c", "route_d",
 )
 # Public release: truth-scoring benchmark command modules are not shipped.
 BENCHMARK_MODULE_NAMES = tuple(dict.fromkeys(CORE_MODULE_NAMES + ("research", "retrieval")))

@@ -108,3 +108,9 @@ LLM output alone cannot silently add/remove genes from a frozen set or change su
 - Repair the existing A/B/C -> Wet chain before expansion. Do not add a Route, ranker, fixed family quota or provider merely to use the budget. Do not hide wiring defects with weights, aliases or fixture exceptions.
 - Inspect the diff for unrelated changes and run targeted tests: `python scripts/run_test_partition.py --partition core` or `scripts/local_ci.sh test lint`. A unit/mock test is not a real-model end-to-end result. Report partial testing as partial.
 - Never rewrite frozen runs to show improvement. Do not commit private sequences, VCFs, chromatograms, phenotype data or other private research data.
+
+## Optional Route D
+
+When specifically asked to run Route D, follow docs/ROUTE-D.md including the sequence
+recovery loop. Use verified public accessions and source records, retain unresolved
+requests and rerun into a new directory. Do not change A/C, evidence or Wet decisions.
