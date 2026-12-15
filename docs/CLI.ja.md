@@ -267,6 +267,7 @@ WSL(`scripts\candidate-qtl.ps1`)経由で実行する。
 | scenario-report | Render the causal-scenario ledger as a reporting-only summary without changing rank or score. |
 | tnt1-evidence-normalize | Normalize curated Medicago Tnt1 evidence while keeping insertion observation, causal support, genetic background, publication provenance, and cross-assembly identity separate; only native-background causal evidence with a complete publication ID enters the Route B adapter. |
 | route-c-benchmark | Score frozen Route C retrieval artifacts on known-gene cases: Family Recall@5/@10/@20, Gene Recall@20, and A-only / C-only / A+C union. Interval-blind by construction. |
+| route-d | 任意の候補レビュー。Gene-Pheno の投影順位と参照配列から区間内の候補を照合する。[手順](ROUTE-D.md) |
 | route-c-direct-search | Route C Direct Rescue: phenotypeと明示species scopeからEurope PMCをinterval-blind検索する。retrieval hitは候補リンクでありsupportではない。 |
 | route-c-direct-freeze | Route C Direct Rescue: agent/researcher proposalをgeneric source verificationへ通し、citation・direct claim・gene/locus mentionを確認してSHA-256 freezeする。 |
 | route-c-direct-project | Route C Direct Rescue: freeze hashを再検証後、interval atlasと既存eligible BLAST hitsへ投影する。homologyだけでtrait supportは転移しない。 |

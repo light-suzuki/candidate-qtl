@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CliSurface669Tests(unittest.TestCase):
     def test_every_handler_has_explicit_complete_record(self) -> None:
-        self.assertEqual(182, len(COMMAND_SURFACES))
-        self.assertEqual(182, len({r.command for r in COMMAND_SURFACES}))
+        self.assertEqual(183, len(COMMAND_SURFACES))
+        self.assertEqual(183, len({r.command for r in COMMAND_SURFACES}))
         required = ("command", "feature_module", "surface", "installed_entrypoint", "canonical_consumer", "reachability_profile", "deprecation_or_move_state", "replacement")
         for record in COMMAND_SURFACES:
             data = record.as_dict()
@@ -33,8 +33,8 @@ class CliSurface669Tests(unittest.TestCase):
     def test_production_and_bench_command_sets(self) -> None:
         production = set(command_names("core"))
         bench = set(command_names("all"))
-        self.assertEqual(130, len(production))
-        self.assertEqual(182, len(bench))
+        self.assertEqual(131, len(production))
+        self.assertEqual(183, len(bench))
         self.assertTrue({"phenotype-investigate", "mechanism-import", "mechanism-coverage-audit", "investigation-attribution", "source-verify", "route-c-direct-search", "route-c-direct-freeze", "route-c-direct-project", "route-c-direct-members", "triple-route-compare"} <= production)
         self.assertFalse(any("benchmark" in name for name in production))
         self.assertFalse(any(name.startswith("retrieval-") for name in production))
@@ -46,7 +46,7 @@ class CliSurface669Tests(unittest.TestCase):
         env["PYTHONPATH"] = str(ROOT / "src")
         result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
         observed = json.loads(result.stdout)
-        self.assertEqual(130, observed["commands"])
+        self.assertEqual(131, observed["commands"])
         self.assertEqual([], observed["deny"])
         self.assertFalse(observed["citation_tokenizer_imported"])
         self.assertLess(observed["modules"], 176)
