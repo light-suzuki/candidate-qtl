@@ -147,6 +147,7 @@ EXPECTED_COMMANDS = {
     "route-c-direct-members",
     "route-c-direct-project",
     "route-c-direct-search",
+    "route-d",
     "route-c-provider-bait",
     "route-c-provider-comparison",
     "scaffold-rescue",

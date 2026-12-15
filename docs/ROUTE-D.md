@@ -1,6 +1,6 @@
 # Route D · optional plant candidate review
 
-Start with [Gene-Pheno V2 on Hugging Face](https://huggingface.co/models?search=Gene-Pheno-V2).
+Start with [Gene-Pheno V2 on Hugging Face](https://huggingface.co/models?search=Gene-Pheno-V2). Model distribution is pending a source license review. The discovery link is a search, not a published checkpoint. Existing local exports can be used now.
 The model runs separately on CPU. This repository contains no weights. The ordinary A/C workflow
 and optional B are unchanged. Route D does not assign evidence tiers or admit genes to Wet.
 
