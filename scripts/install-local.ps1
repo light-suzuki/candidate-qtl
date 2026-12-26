@@ -12,8 +12,9 @@ New-Item -ItemType Directory -Path $BinDirectory -Force | Out-Null
 $Wrapper = @'
 & '{0}\scripts\candidate-qtl.ps1' @args
 exit $LASTEXITCODE
-'@ -f $RepositoryRoot
-Set-Content -LiteralPath $WrapperPath -Value $Wrapper -Encoding utf8NoBOM
+'@ -f $RepositoryRoot.Replace("'", "''")
+# A BOM keeps non-ASCII checkout paths readable in Windows PowerShell 5.1.
+[IO.File]::WriteAllText($WrapperPath, $Wrapper, [Text.UTF8Encoding]::new($true))
 
 if ($AddToUserPath) {
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")

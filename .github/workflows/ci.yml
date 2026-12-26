@@ -149,3 +149,6 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/candidate-qtl.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }
           Write-Host 'candidate-qtl.ps1 parses cleanly'
+      - name: Exercise Windows paths and wrapper installation
+        shell: pwsh
+        run: ./tests/test_windows_wrapper.ps1
